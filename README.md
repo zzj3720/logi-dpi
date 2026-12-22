@@ -1,6 +1,6 @@
 # logi-dpi
 
-A tiny, instant-launch native DPI controller for modern Logitech LIGHTSPEED and wired gaming mice (**PRO X2 SUPERSTRIKE**, **PRO X Superlight 2**, etc.) on **macOS**, **Linux**, and **Windows**, written in **[Pion](https://github.com/AFK-surf/pion)** with **[invar](https://github.com/AFK-surf/invar)**'s Liquid Glass components (`lg`) and a shared **USB HID++ 2.0** protocol core (`0x2202` Extended Adjustable DPI).
+A tiny, instant-launch native DPI controller for modern Logitech LIGHTSPEED and wired gaming mice (**PRO X2 SUPERSTRIKE**, **PRO X Superlight 2**, etc.) on **macOS**, **Linux**, and **Windows**, written in **[Pion](https://github.com/AFK-surf/pion)** with **[invar](https://github.com/AFK-surf/invar)** and the [Invar Desktop suite](https://github.com/AFK-surf/invar-component) and a shared **USB HID++ 2.0** protocol core (`0x2202` Extended Adjustable DPI).
 
 No Logitech G HUB. No "Loading resources…" infinite spinner. No background services. No Electron.
 
@@ -8,7 +8,7 @@ No Logitech G HUB. No "Loading resources…" infinite spinner. No background ser
 
 ## Features
 
-- **Cross-Platform Native GPU UI**: Built on `invar@cb3162c` (Liquid Glass v7–v11d) with Apple Two-Layer Liquid Glass (`<lg::PageShell>` solid content layer + floating glass top bar islands) rendered natively via Metal (macOS), EGL/GLES3 + GTK4 (Linux), and Direct3D 11 + DirectWrite (Windows).
+- **Native desktop UI** uses Invar Desktop controls. The display distinguishes the live reading from previews, pending writes and the last known offline setting.
 - **Direct USB HID++ 2.0 (`0x2202`)**: Shared `hidpp_core.c` protocol engine over native OS transports:
   - **macOS**: IOKit `IOHIDManager` (`hidpp_macos.m`), LaunchAgent autostart, native traffic lights & menu bar status item.
   - **Linux**: `/dev/hidraw` + full HID Report Descriptor parser (`hidpp_linux.c`), XDG autostart, StatusNotifier tray support, and udev `uaccess` rule (`assets/70-logi-dpi.rules`).
@@ -32,13 +32,25 @@ No Logitech G HUB. No "Loading resources…" infinite spinner. No background ser
 ## Repository Layout
 
 - `pion.toml`: Pion workspace root (`dpi_ui`, `mousedpi`, `dpi_shots`)
-- `pion/packages/dpi_ui`: Portable Liquid Glass UI package & `ui::Tester` + `lg::assert_apple_ui` tests
+- `pion/packages/dpi_ui`: Desktop controls with `ui::Tester` interaction tests and `desktop_audit` gates
 - `pion/cmd/mousedpi`: Native desktop app (`main.pion`, `hidpp_core.c`, `hidpp_macos.m`, `hidpp_linux.c`, `hidpp_win.c`)
 - `pion/cmd/shots`: Offscreen PNG & 60fps MP4 interaction capture via `invar/packages/film` (macOS Metal & Linux `llvmpipe`)
 - `assets/70-logi-dpi.rules`: Linux udev rule (`70 < 73` so `TAG+="uaccess"` runs before `73-seat-late.rules`)
 - `assets/com.zzj3720.MouseDPI.desktop`: Linux desktop entry
 
 ## Building from Source
+
+Use the same verified Pion SDK as CI from the repository root (Bash).
+
+```bash
+mkdir -p out
+GITHUB_ENV="$PWD/out/sdk.env" bash tools/toolchain.sh
+set -a
+source out/sdk.env
+set +a
+sh tools/deps.sh
+```
+
 
 Fetch the pinned `invar` dependency first (all build scripts also call this automatically):
 

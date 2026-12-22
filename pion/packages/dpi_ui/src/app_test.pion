@@ -1,8 +1,5 @@
-// The window over a stand-in mouse (`Worker::inline`): invar's Apple two-layer gate (no glass on glass, content layer
-// solid, nothing unscrollable, craft, shadow_clip_faults) across light/dark, connected/disconnected/low-battery/perm-denied,
-// macOS/WinLinux chrome, dynamic battery 21->20->21->-1, and 640x340 minimum size with a long device name.
-
-import "lg"
+// Native desktop UI, device readback and gesture lifetime tests.
+import "desktop_audit"
 import "ui"
 import "view"
 
@@ -10,65 +7,64 @@ fn window(
   m : Mouse,
   worker : ui::Worker[Cmd, Ev],
   acts : Array[Int],
-  width~ : Double = 780.0,
-  height~ : Double = 360.0,
+  width~ : Double = 420.0,
+  height~ : Double = 496.0,
   show_window_controls~ : Bool = true,
   macos_inset~ : Bool = false,
   close_label~ : String = "关闭到托盘",
   perm_hint~ : String = "请安装 udev 规则或在系统设置中授予权限",
   reads? : ui::EventQueue[Ev],
+  dark~ : Bool = false,
   platform~ : Int = 3,
 ) -> ui::Tester {
   ui::Tester::tree(
     fn(root : view::View) -> Unit {
       match reads {
         Some(q) =>
-          app(
-            root,
-            m,
-            worker,
-            window_act=fn(w : Int) -> Unit { acts.push(w) },
-            reads=q,
-            picture="",
-            show_window_controls=show_window_controls,
-            macos_inset=macos_inset,
-            close_label=close_label,
-            perm_hint=perm_hint,
-          )
+        app(
+          root,
+          m,
+          worker,
+          window_act=fn(w : Int) -> Unit { acts.push(w) },
+          reads=q,
+          picture="",
+          show_window_controls=show_window_controls,
+          macos_inset=macos_inset,
+          close_label=close_label,
+          perm_hint=perm_hint,
+        )
         None =>
-          app(
-            root,
-            m,
-            worker,
-            window_act=fn(w : Int) -> Unit { acts.push(w) },
-            picture="",
-            show_window_controls=show_window_controls,
-            macos_inset=macos_inset,
-            close_label=close_label,
-            perm_hint=perm_hint,
-          )
+        app(
+          root,
+          m,
+          worker,
+          window_act=fn(w : Int) -> Unit { acts.push(w) },
+          picture="",
+          show_window_controls=show_window_controls,
+          macos_inset=macos_inset,
+          close_label=close_label,
+          perm_hint=perm_hint,
+        )
       }
     },
-    width=width,
-    height=height,
-    platform=platform,
-    theme=lg::ui_theme,
+    w=width,
+    h=height, window_inset=macos_inset,
+    platform=platform,dark=dark,
   )
 }
 
 fn assert_clean_ui(t : ui::Tester, label : String) -> Unit {
-  lg::assert_apple_ui(t, label=label)
+  desktop_audit::assert_desktop_native(t, label=label)
   let sf = t.shadow_clip_faults(sigma=2.0, include_viewport=false)
   if sf.length() > 0 {
     debug_assert(false, "[\{label}] shadow_clip_faults (\{sf.length()}): \{sf[0]}")
   }
 }
 
-test "dpi window passes apple two-layer gate across light/dark, states, and macOS/WinLinux chrome" {
+test "dpi window passes desktop native gate across light/dark, states, and macOS/WinLinux chrome" {
   for dark in [false, true] {
     for is_mac in [false, true] {
       // 1. Connected normal battery
-      lg::set_dark(Some(dark))
       let m = Mouse::new()
       m.connected.set(true)
       m.dpi.set(1600)
@@ -81,17 +77,14 @@ test "dpi window passes apple two-layer gate across light/dark, states, and macO
         show_window_controls=!is_mac,
         macos_inset=is_mac,
         close_label=if is_mac { "关闭" } else { "关闭到托盘" },
-        platform=if is_mac { 0 } else { 3 },
+        dark=dark,platform=if is_mac { 0 } else { 3 },
       )
-      if is_mac {
-        t.fake.window_inset_flag = true
-        t.fake.frame_requested = true
-      }
+
       t.frame()
       debug_assert(t.find("PRO X2 SUPERSTRIKE").is_some(), "title is shown")
       debug_assert(t.find("1600").is_some(), "DPI is read out")
       debug_assert(t.find("电量 76%").is_some(), "battery shows while connected")
-      debug_assert(t.get("最小化").is_some() == !is_mac, "window controls only on Win/Linux")
+      debug_assert(t.drawn_by_name("最小化").is_some() == !is_mac, "window controls only on Win/Linux")
       assert_clean_ui(t, "dpi_conn_dark_\{dark}_mac_\{is_mac}")
       worker.close()
       t.dispose()
@@ -108,12 +101,9 @@ test "dpi window passes apple two-layer gate across light/dark, states, and macO
         [],
         show_window_controls=!is_mac,
         macos_inset=is_mac,
-        platform=if is_mac { 0 } else { 5 },
+        dark=dark,platform=if is_mac { 0 } else { 5 },
       )
-      if is_mac {
-        t_off.fake.window_inset_flag = true
-        t_off.fake.frame_requested = true
-      }
+
       t_off.frame()
       debug_assert(t_off.find("未连接").is_some(), "offline subtitle")
       debug_assert(t_off.find("电量 76%").is_none(), "no battery while offline")
@@ -133,7 +123,7 @@ test "dpi window passes apple two-layer gate across light/dark, states, and macO
         [],
         show_window_controls=!is_mac,
         macos_inset=is_mac,
-        platform=if is_mac { 0 } else { 3 },
+        dark=dark,platform=if is_mac { 0 } else { 3 },
       )
       t_low.frame()
       debug_assert(t_low.find("电量 15%").is_some(), "low battery badge shown")
@@ -155,7 +145,7 @@ test "dpi window passes apple two-layer gate across light/dark, states, and macO
         show_window_controls=!is_mac,
         macos_inset=is_mac,
         close_label="关闭",
-        platform=if is_mac { 0 } else { 5 },
+        dark=dark,platform=if is_mac { 0 } else { 5 },
       )
       t_perm.frame()
       debug_assert(t_perm.find("需要 HID 权限").is_some(), "perm_denied subtitle shown")
@@ -164,11 +154,9 @@ test "dpi window passes apple two-layer gate across light/dark, states, and macO
       t_perm.dispose()
     }
   }
-  lg::set_dark(None)
 }
 
 test "dynamic battery transitions 21 -> 20 -> 21 -> -1 on the same tree" {
-  lg::set_dark(Some(true))
   let m = Mouse::new()
   m.connected.set(true)
   m.battery.set(21)
@@ -197,29 +185,25 @@ test "dynamic battery transitions 21 -> 20 -> 21 -> -1 on the same tree" {
 
   worker.close()
   t.dispose()
-  lg::set_dark(None)
 }
 
-test "minimum 640x340 window with long device name passes apple ui and shadow clip gates" {
-  lg::set_dark(Some(false))
+test "minimum 404x484 window with long device name passes desktop native and shadow clip gates" {
   let m = Mouse::new()
   m.connected.set(true)
   m.dpi.set(3200)
   m.battery.set(88)
   m.device_name.set("PRO X SUPERLIGHT 2 DEX WIRELESS GAMING MOUSE")
   let worker = ui::Worker::inline(stand_in(88, device_name="PRO X SUPERLIGHT 2 DEX WIRELESS GAMING MOUSE"))
-  let t = window(m, worker, [], width=640.0, height=340.0, show_window_controls=true, close_label="关闭")
+  let t = window(m, worker, [], width=404.0, height=484.0, show_window_controls=true, close_label="关闭")
   t.frame()
-  debug_assert(t.find("3200").is_some(), "DPI shown at 640x340")
-  debug_assert(t.find("电量 88%").is_some(), "battery shown at 640x340")
-  assert_clean_ui(t, "min_640x340_long_name")
+  debug_assert(t.find("3200").is_some(), "DPI shown at 404x484")
+  debug_assert(t.find("电量 88%").is_some(), "battery shown at 404x484")
+  assert_clean_ui(t, "min_404x484_long_name")
   worker.close()
   t.dispose()
-  lg::set_dark(None)
 }
 
 test "the controls ask the worker, and its reads come back into the window" {
-  lg::set_dark(Some(true))
   let m = Mouse::new()
   m.connected.set(true)
   let worker = ui::Worker::inline(stand_in(55, device_name="G PRO X SUPERLIGHT 2"))
@@ -227,35 +211,33 @@ test "the controls ask the worker, and its reads come back into the window" {
   let t = window(m, worker, acts)
   t.frame()
   // a preset: shown at once, written (the stand-in reads back what was written)
-  t.press("1200")
+  t.tap_by_name("1200")
   t.frame(ms=16.0)
   debug_assert(m.dpi.untracked() == 1200, "a preset sets the DPI, got \{m.dpi.untracked()}")
   // lift-off distance
-  t.press("高")
+  t.tap_by_name("高")
   t.frame(ms=16.0)
   debug_assert(m.lod.untracked() == 3, "the segmented control sets LOD 3, got \{m.lod.untracked()}")
   debug_assert(m.dpi.untracked() == 1200, "the DPI stays as LOD changes")
   // refresh: a read with the battery and dynamic device name comes back
-  t.press("刷新")
+  t.tap_by_name("刷新")
   t.frame(ms=16.0)
   debug_assert(m.battery.untracked() == 55, "refresh reads the battery, got \{m.battery.untracked()}")
   debug_assert(m.device_name.untracked() == "G PRO X SUPERLIGHT 2", "refresh updates dynamic device name")
   // autostart toggle
-  t.press("开机自启")
+  t.tap_by_name("切换开机自启")
   t.frame(ms=16.0)
   debug_assert(m.autostart.untracked(), "the toggle asks for autostart and takes the worker's answer")
   // the window's own buttons
-  t.press("最小化")
-  t.press("关闭到托盘")
+  t.tap_by_name("最小化")
+  t.tap_by_name("关闭到托盘")
   debug_assert(acts.length() == 2 && acts[0] == 1 && acts[1] == 3, "minimize is 1, close (to the tray) is 3")
   assert_clean_ui(t, "dpi_after_controls")
   worker.close()
   t.dispose()
-  lg::set_dark(None)
 }
 
 test "sequence readback ignores stale reads, snaps back on device rejection, and clamps slider above max" {
-  lg::set_dark(Some(true))
   let m = Mouse::new()
   m.connected.set(true)
   m.dpi.set(800)
@@ -276,7 +258,7 @@ test "sequence readback ignores stale reads, snaps back on device rejection, and
   t.frame(ms=16.0)
 
   // UI initiates Set(seq=1, token=7, 1600, 3) optimistically.
-  t.press("1600")
+  t.tap_by_name("1600")
   t.frame(ms=16.0)
   debug_assert(sets.length() == 1, "expected 1 Set command, got \{sets.length()}")
   let (s_seq, s_tok, s_dpi, s_lod) = sets[0]
@@ -305,11 +287,9 @@ test "sequence readback ignores stale reads, snaps back on device rejection, and
 
   worker.close()
   t.dispose()
-  lg::set_dark(None)
 }
 
 test "offline write failure reverts optimistic DPI/LOD (including 100-199 DPI) without clobbering offline startup" {
-  lg::set_dark(Some(true))
   let m = Mouse::new()
   m.connected.set(true)
   m.dpi.set(150)
@@ -335,7 +315,7 @@ test "offline write failure reverts optimistic DPI/LOD (including 100-199 DPI) w
   // Online confirmed 150 DPI (token 3), then user clicks 1600 and the mouse disconnects before write completes.
   reads.emit(Ev::Read(true, 150, 2, 80, false, "PRO X2 SUPERSTRIKE", 0, 3))
   t.frame(ms=16.0)
-  t.press("1600")
+  t.tap_by_name("1600")
   t.frame(ms=16.0)
   debug_assert(sets.length() == 1, "expected 1 Set command, got \{sets.length()}")
   let (seq, tok, s_dpi, _) = sets[0]
@@ -350,16 +330,14 @@ test "offline write failure reverts optimistic DPI/LOD (including 100-199 DPI) w
 
   worker.close()
   t.dispose()
-  lg::set_dark(None)
 }
 
-test "macos 640x340 minimum size with 63-byte device name and low-battery or perm-denied passes gates" {
+test "macos 404x484 minimum size with 63-byte device name and low-battery or perm-denied passes gates" {
   let long_name = "Logitech G PRO X2 SUPERSTRIKE LIGHTSPEED WIRELESS GAMING MOUSE!"
   debug_assert(long_name.length() == 63, "test device name should be 63 bytes, got \{long_name.length()}")
   for dark in [false, true] {
-    lg::set_dark(Some(dark))
 
-    // Low battery at 640x340 macOS inset chrome
+    // Low battery at 404x484 macOS inset chrome
     let m_low = Mouse::new()
     m_low.connected.set(true)
     m_low.dpi.set(1600)
@@ -370,21 +348,19 @@ test "macos 640x340 minimum size with 63-byte device name and low-battery or per
       m_low,
       w_low,
       [],
-      width=640.0,
-      height=340.0,
+      width=404.0,
+      height=484.0,
       show_window_controls=false,
       macos_inset=true,
-      platform=0,
+      dark=dark,platform=0,
     )
-    t_low.fake.window_inset_flag = true
-    t_low.fake.frame_requested = true
     t_low.frame()
-    debug_assert(t_low.find("电量 15%").is_some(), "low battery badge shown at 640x340 macOS")
-    assert_clean_ui(t_low, "macos_640x340_63b_low_dark_\{dark}")
+    debug_assert(t_low.find("电量 15%").is_some(), "low battery badge shown at 404x484 macOS")
+    assert_clean_ui(t_low, "macos_404x484_63b_low_dark_\{dark}")
     w_low.close()
     t_low.dispose()
 
-    // Permission denied at 640x340 macOS inset chrome with macOS-specific hint
+    // Permission denied at 404x484 macOS inset chrome with macOS-specific hint
     let mac_hint = "请在 系统设置 → 隐私与安全性 → 输入监控 中授权"
     let m_perm = Mouse::new()
     m_perm.connected.set(false)
@@ -397,27 +373,23 @@ test "macos 640x340 minimum size with 63-byte device name and low-battery or per
       m_perm,
       w_perm,
       [],
-      width=640.0,
-      height=340.0,
+      width=404.0,
+      height=484.0,
       show_window_controls=false,
       macos_inset=true,
       perm_hint=mac_hint,
-      platform=0,
+      dark=dark,platform=0,
     )
-    t_perm.fake.window_inset_flag = true
-    t_perm.fake.frame_requested = true
     t_perm.frame()
-    debug_assert(t_perm.find("需要 HID 权限").is_some(), "perm denied subtitle shown at 640x340 macOS")
+    debug_assert(t_perm.find("需要 HID 权限").is_some(), "perm denied subtitle shown at 404x484 macOS")
     debug_assert(t_perm.find(mac_hint).is_some(), "macos perm_hint shown")
-    assert_clean_ui(t_perm, "macos_640x340_63b_perm_dark_\{dark}")
+    assert_clean_ui(t_perm, "macos_404x484_63b_perm_dark_\{dark}")
     w_perm.close()
     t_perm.dispose()
   }
-  lg::set_dark(None)
 }
 
 test "target switch cancels pending optimistic state from previous mouse before combining DPI/LOD" {
-  lg::set_dark(Some(true))
   let m = Mouse::new()
   m.connected.set(true)
   m.dpi.set(800)
@@ -438,7 +410,7 @@ test "target switch cancels pending optimistic state from previous mouse before 
   t.frame(ms=16.0)
 
   // User sets DPI=1600 on Mouse A; write is still queued/unconfirmed (pending_seq=1, pending_token=7).
-  t.press("1600")
+  t.tap_by_name("1600")
   t.frame(ms=16.0)
   debug_assert(sets.length() == 1, "expected 1 Set command for Mouse A")
   let (s1_seq, s1_tok, s1_dpi, s1_lod) = sets[0]
@@ -453,7 +425,7 @@ test "target switch cancels pending optimistic state from previous mouse before 
   debug_assert(m.lod.untracked() == 1, "target switch must immediately adopt Mouse B's LOD 1, got \{m.lod.untracked()}")
 
   // User changes ONLY LOD on Mouse B ("高" = LOD 3): DPI sent to B MUST remain B's 1200 (never A's 1600).
-  t.press("高")
+  t.tap_by_name("高")
   t.frame(ms=16.0)
   debug_assert(sets.length() == 2, "expected 2 Set commands")
   let (s2_seq, s2_tok, s2_dpi, s2_lod) = sets[1]
@@ -469,7 +441,7 @@ test "target switch cancels pending optimistic state from previous mouse before 
   debug_assert(m.dpi.untracked() == 2000 && m.lod.untracked() == 1, "target switch must immediately adopt Mouse C's 2000/1")
 
   // User changes ONLY DPI on Mouse C (3200): LOD sent to C MUST remain C's 1 (never B's 3).
-  t.press("3200")
+  t.tap_by_name("3200")
   t.frame(ms=16.0)
   debug_assert(sets.length() == 3, "expected 3 Set commands")
   let (s3_seq, s3_tok, s3_dpi, s3_lod) = sets[2]
@@ -490,11 +462,9 @@ test "target switch cancels pending optimistic state from previous mouse before 
 
   worker.close()
   t.dispose()
-  lg::set_dark(None)
 }
 
 test "mid-drag slider across device switch cancels A gesture and never writes A's DPI to B" {
-  lg::set_dark(Some(true))
   let m = Mouse::new()
   m.connected.set(true)
   m.dpi.set(800)
@@ -514,7 +484,7 @@ test "mid-drag slider across device switch cancels A gesture and never writes A'
   reads.emit(Ev::Read(true, 800, 2, 80, false, "Mouse A", 0, 7))
   t.frame(ms=16.0)
 
-  let slider = match t.get("DPI", role=view::Role::Slider) {
+  let slider = match t.drawn_by_name("DPI", role=view::Role::Slider) {
     Some(d) => d
     None => {
       debug_assert(false, "DPI slider should be present")
@@ -548,7 +518,7 @@ test "mid-drag slider across device switch cancels A gesture and never writes A'
   debug_assert(m.lod.untracked() == 1, "Mouse B must still display LOD 1 after release, got \{m.lod.untracked()}")
 
   // A brand-new drag gesture started on Mouse B still works normally and binds to token=8.
-  let slider_b = match t.get("DPI", role=view::Role::Slider) {
+  let slider_b = match t.drawn_by_name("DPI", role=view::Role::Slider) {
     Some(d) => d
     None => {
       debug_assert(false, "DPI slider should remain present for Mouse B")
@@ -564,5 +534,4 @@ test "mid-drag slider across device switch cancels A gesture and never writes A'
 
   worker.close()
   t.dispose()
-  lg::set_dark(None)
 }

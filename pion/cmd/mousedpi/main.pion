@@ -1,4 +1,4 @@
-// MouseDPI for macOS, Linux, and Windows: the Liquid Glass window (dpi_ui) over the shared HID++ 2.0 protocol core
+// MouseDPI for macOS, Linux, and Windows: the Invar Desktop window (dpi_ui) over the shared HID++ 2.0 protocol core
 // (hidpp_core.c + platform transport hidpp_macos.m / hidpp_linux.c / hidpp_win.c).
 //
 // Two background threads run beside the UI thread:
@@ -9,7 +9,7 @@
 import "dpi_ui"
 import "host"
 import "hostapi"
-import "lg"
+
 import "ui"
 import "view"
 
@@ -115,8 +115,8 @@ fn main(world : World) -> Int {
   let is_macos = plat == 0
   let is_windows = plat == 3
   let is_linux = plat == 5
-  // 780 × 360 points, no smaller than 640 × 340, inset title bar on all three desktop platforms.
-  hostapi::window_setup(640.0, 340.0, 780.0, 360.0, inset=true)
+  // 420 × 496 points, no smaller than 404 × 484, inset title bar on all three desktop platforms.
+  hostapi::window_setup(404.0, 484.0, 420.0, 496.0, inset=true)
   hostapi::window_center()
   let want_tray = c_started_hidden() != 0
   let can_tray = c_can_hide_to_tray() != 0
@@ -144,7 +144,7 @@ fn main(world : World) -> Int {
   }
   // Seed initial state from config.ini until the receiver answers so startup never flashes "未连接".
   let m = dpi_ui::Mouse::new()
-  m.connected.set(true)
+  m.detecting.set(true)
   m.dpi.set(c_peek_config(0))
   m.lod.set(c_peek_config(1))
   m.autostart.set(c_autostart() != 0)
@@ -233,7 +233,6 @@ fn main(world : World) -> Int {
           hostapi::window_show()
         }
       },
-      theme=lg::ui_theme,
     )
     worker.close()
     c_stop_waits()
