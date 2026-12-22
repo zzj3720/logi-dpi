@@ -1,16 +1,14 @@
-// MouseDPI's window, as invar's `lg` lays out an app: the Content Layer is solid (`lg::surface()`, no cards;
-// controls inside `<lg::PageShell>` body inherit `SurfaceContext::Content` automatically), the Liquid Glass floats
-// over it (the PageShell's bar islands), never glass on glass. The page shell's top bar is the window's title bar
-// (inset on all three platforms). What the window shows comes from `Mouse` (signals the worker's events write);
-// what it asks goes to the worker (`Cmd`).
-
-import "lg"
+import "desktop_ui"
+import "desktop_tokens"
 import "signals"
 import "ui"
 import "view"
 
 /// What the window knows of the mouse.
 pub struct Mouse {
+  pub detecting : signals::Signal[Bool]
+  pub writing : signals::Signal[String]
+  pub dragging : signals::Signal[Bool]
   pub connected : signals::Signal[Bool]
   pub dpi : signals::Signal[Int]
   pub lod : signals::Signal[Int]
@@ -22,6 +20,9 @@ pub struct Mouse {
 
 pub fn Mouse::new() -> Mouse {
   Mouse::{
+    detecting: signals::signal(false),
+    writing: signals::signal(""),
+    dragging: signals::signal(false),
     connected: signals::signal(false),
     dpi: signals::signal(800),
     lod: signals::signal(2),
@@ -39,18 +40,6 @@ pub let dpi_most : Int = 4000
 
 pub let dpi_step : Int = 50
 
-fn ink() -> Int64 {
-  lg::surface().ink
-}
-
-fn ink_secondary() -> Int64 {
-  lg::surface().ink_secondary
-}
-
-fn ink_tertiary() -> Int64 {
-  lg::surface().ink_tertiary
-}
-
 /// The worker's events into `m` (bound before every frame; `pending_seq[0]` and `pending_token[0]` track the in-flight
 /// optimistic write for one target device, and `active_token` is the reactive device target token of the latest snapshot).
 fn take(
@@ -66,6 +55,8 @@ fn take(
       let had_pending = pending_seq[0] > 0
       if target_changed {
         active_token.set(target_token)
+        m.dragging.set(false)
+        m.writing.set("")
       }
       if target_changed || (had_pending && pending_token[0] != target_token) {
         // Target switched: drop any unconfirmed optimistic state from the previous device immediately
@@ -73,6 +64,8 @@ fn take(
         pending_seq[0] = 0
         pending_token[0] = 0
       }
+      if !ok { m.dragging.set(false) }
+      m.detecting.set(false)
       m.connected.set(ok)
       m.perm_denied.set(perm_denied)
       if device_name != "" {
@@ -84,8 +77,11 @@ fn take(
           pending_seq[0] = 0
           pending_token[0] = 0
         }
+        if had_pending && !target_changed {
+          m.writing.set(if ok && dpi == m.dpi.untracked() && lod == m.lod.untracked() { "" } else { "写入失败，已恢复上次读数" })
+        } else if !had_pending { m.writing.set("") }
         if ok {
-          m.dpi.set(dpi)
+          if !m.dragging.untracked() { m.dpi.set(dpi) }
           m.lod.set(lod)
         } else if had_pending {
           // Offline snapshot after a failed or cancelled user write still carries the last confirmed device values
@@ -105,208 +101,6 @@ fn take(
     }
     Ev::Autostarts(on) => m.autostart.set(on)
   }
-}
-
-/// The top bar's islands: the responsive battery badge, refresh, and (on Windows/Linux) minimize / close.
-fn bar_islands(
-  tr : view::View,
-  m : Mouse,
-  worker : ui::Worker[Cmd, Ev],
-  window_act : (Int) -> Unit,
-  show_window_controls : Bool,
-  close_label : String,
-) -> Unit {
-  <ui::Show in={tr} when=>{m.connected.get() && m.battery.get() > 20} at_once>
-    <lg::Badge label_by=>{"电量 \{m.battery.get()}%"} tone={.Success} dot />
-  </ui::Show>
-  <ui::Show in={tr} when=>{m.connected.get() && m.battery.get() >= 0 && m.battery.get() <= 20} at_once>
-    <lg::Badge label_by=>{"电量 \{m.battery.get()}%"} tone={.Warning} dot />
-  </ui::Show>
-  <lg::BarPillGroup in={tr} height={36.0} label="鼠标">
-    <lg::Button flat ghost height={32.0} pad_x={10.5} label="刷新" on_press=>{ let _ = worker.send(Cmd::Refresh) }>
-      <lg::Icon kind={.Refresh} size={15.0} />
-    </lg::Button>
-  </lg::BarPillGroup>
-  if show_window_controls {
-    <lg::BarPillGroup in={tr} height={36.0} label="窗口">
-      <lg::Button flat ghost height={32.0} pad_x={10.5} label="最小化" on_press=>{ window_act(1) }>
-        <lg::Icon kind={.Minus} size={15.0} />
-      </lg::Button>
-      <lg::Button flat ghost height={32.0} pad_x={10.5} label={close_label} on_press=>{ window_act(3) }>
-        <lg::Icon kind={.Close} size={15.0} />
-      </lg::Button>
-    </lg::BarPillGroup>
-  }
-}
-
-/// The left: the mouse itself and connection/permission state, on the page (no card round it).
-fn MouseSide(parent : view::View, m~ : Mouse, picture~ : String, perm_hint~ : String) -> Unit {
-  <ui::Col in={parent} align={.Middle} along={.Middle} gap={10.0} width={196.0} rigid>
-    <ui::Box width={120.0} height={180.0} alpha_by=>{if m.connected.get() { 1.0 } else { 0.45 }}>
-      <ui::Image src={picture} width={120.0} height={180.0} contain max_px={640} />
-    </ui::Box>
-    <ui::Box pad_x={8.0}>
-      <ui::Text
-        size={12.5}
-        wrap
-        center
-        color_by=>{ink_secondary()}
-        text_by=>{
-          if m.perm_denied.get() {
-            perm_hint
-          } else if m.connected.get() {
-            "Logitech HID++ 2.0"
-          } else {
-            "未连接，正在查找接收器"
-          }
-        }
-      />
-    </ui::Box>
-  </ui::Col>
-}
-
-/// A row of the settings list: its name, then what sets it.
-fn SettingRow(parent : view::View, name~ : String, children~ : (view::View) -> Unit) -> Unit {
-  let _ = ui::Row(parent, align=.Middle, gap=12.0, height=52.0, pad_x=4.0, rigid=true, children=fn(r : view::View) -> Unit {
-    <ui::Box in={r} width={72.0}>
-      <ui::Text size={13.5} weight={500} color_by=>{ink()} text={name} />
-    </ui::Box>
-    let _ = ui::Row(r, grow=1.0, align=.Middle, gap=8.0, children~)
-  })
-}
-
-/// A hairline between the settings rows.
-fn Hairline(parent : view::View) -> Unit {
-  <ui::Box in={parent} height={0.5} bg_by=>{lg::surface().separator} rigid />
-}
-
-/// Keyed DPI slider: rebuilding by `active_token` immediately tears down the previous slider node and cancels
-/// any in-flight pointer capture whenever the target mouse switches mid-drag.
-fn DpiSlider(
-  parent : view::View,
-  m~ : Mouse,
-  active_token~ : signals::Signal[Int],
-  ask_for~ : (Int, Int, Int) -> Unit,
-) -> Unit {
-  let slider_host = ui::Col(parent, rigid=true)
-  slider_host.each(
-    fn() { [active_token.get()] },
-    fn(tok : Int) { tok },
-    fn(slot : view::View, tok_sig : signals::Signal[Int]) -> Unit {
-      let tok = tok_sig.untracked()
-      <lg::Slider
-        in={slot}
-        value_by=>{
-          let v = m.dpi.get()
-          let clamped = if v < dpi_least { dpi_least } else if v > dpi_most { dpi_most } else { v }
-          clamped.to_double()
-        }
-        on_change={fn(v : Double) -> Unit {
-          if tok == active_token.untracked() {
-            m.dpi.set(v.to_int())
-          }
-        }}
-        on_commit={fn(v : Double) -> Unit {
-          if tok == active_token.untracked() {
-            ask_for(tok, v.to_int(), m.lod.untracked())
-          }
-        }}
-        label="DPI"
-        min={dpi_least.to_double()}
-        max={dpi_most.to_double()}
-        step={dpi_step.to_double()}
-      />
-    },
-    at_once=true,
-  )
-}
-
-/// The right: the DPI read out large with its stepper and slider on the page, then the settings as rows between hairlines.
-fn DpiSide(
-  parent : view::View,
-  m~ : Mouse,
-  worker~ : ui::Worker[Cmd, Ev],
-  active_token~ : signals::Signal[Int],
-  ask~ : (Int, Int) -> Unit,
-  ask_for~ : (Int, Int, Int) -> Unit,
-) -> Unit {
-  let set_dpi = fn(v : Int) -> Unit {
-    if v != m.dpi.untracked() {
-      ask(v, m.lod.untracked())
-    }
-  }
-  <ui::Col in={parent} grow={1.0} gap={10.0}>
-    <ui::Row align={.End} pad_x={4.0} rigid>
-      <ui::Row align={.End} gap={8.0} rigid>
-        <ui::Text size={56.0} weight={700} color_by=>{ink()} text_by=>{m.dpi.get().to_string()} />
-        <ui::Box pad_y={10.0}>
-          <ui::Text size={15.0} weight={600} color_by=>{ink_secondary()} text="DPI" />
-        </ui::Box>
-      </ui::Row>
-      <ui::Spacer />
-      <ui::Box pad_y={10.0}>
-        <lg::Stepper
-          value_by=>{m.dpi.get()}
-          on_change={fn(v : Int) -> Unit { set_dpi(v) }}
-          min={dpi_least}
-          max={dpi_most}
-          step={dpi_step}
-          label="DPI ±50"
-          show_value={false}
-        />
-      </ui::Box>
-    </ui::Row>
-    // Dragging the slider moves the very pointer whose DPI it sets: the read-out follows the hand (`on_change`),
-    // the mouse is written once the hand lets go (`on_commit`). Keying the slider by `active_token` immediately
-    // disposes the old slider and cancels any in-flight pointer capture if the target mouse switches mid-drag.
-    <ui::Col gap={6.0} pad_x={4.0} rigid>
-      <DpiSlider m={m} active_token={active_token} ask_for={ask_for} />
-      <ui::Row along={.Between} rigid>
-        <ui::Text size={11.0} weight={500} color_by=>{ink_tertiary()} text="200" />
-        <ui::Text size={11.0} weight={500} color_by=>{ink_tertiary()} text="1000" />
-        <ui::Text size={11.0} weight={500} color_by=>{ink_tertiary()} text="2000" />
-        <ui::Text size={11.0} weight={500} color_by=>{ink_tertiary()} text="3000" />
-        <ui::Text size={11.0} weight={500} color_by=>{ink_tertiary()} text="4000" />
-      </ui::Row>
-    </ui::Col>
-    <ui::Col gap={0.0} rigid>
-      <Hairline />
-      <SettingRow name="常用档位">
-        <lg::Chip label="400" selected_by=>{m.dpi.get() == 400} on_press=>{ set_dpi(400) } />
-        <lg::Chip label="800" selected_by=>{m.dpi.get() == 800} on_press=>{ set_dpi(800) } />
-        <lg::Chip label="1200" selected_by=>{m.dpi.get() == 1200} on_press=>{ set_dpi(1200) } />
-        <lg::Chip label="1600" selected_by=>{m.dpi.get() == 1600} on_press=>{ set_dpi(1600) } />
-        <lg::Chip label="3200" selected_by=>{m.dpi.get() == 3200} on_press=>{ set_dpi(3200) } />
-      </SettingRow>
-      <Hairline />
-      <SettingRow name="抬起距离">
-        <lg::Segmented
-          labels={["低", "中", "高"]}
-          selected_by=>{
-            let l = m.lod.get()
-            if l < 1 { 0 } else if l > 3 { 2 } else { l - 1 }
-          }
-          on_select={fn(i : Int) -> Unit {
-            if i + 1 != m.lod.untracked() {
-              ask(m.dpi.untracked(), i + 1)
-            }
-          }}
-          width={216.0}
-        />
-      </SettingRow>
-      <Hairline />
-      <SettingRow name="开机自启">
-        <lg::Toggle
-          on_by=>{m.autostart.get()}
-          on_change={fn(on : Bool) -> Unit { let _ = worker.send(Cmd::Autostart(on)) }}
-          label="开机自启"
-        />
-        <ui::Box pad_x={4.0}>
-          <ui::Text size={12.0} color_by=>{ink_tertiary()} text="改动自动保存，唤醒后自动恢复" />
-        </ui::Box>
-      </SettingRow>
-    </ui::Col>
-  </ui::Col>
 }
 
 /// The whole window.
@@ -345,11 +139,12 @@ pub fn app(
   // shown at once; written by the worker with a monotonic sequence number and the UI-seen device target token
   // so stale reads are ignored, target switches cancel previous optimistic state, and real readbacks apply immediately.
   let ask_for = fn(expected_tok : Int, dpi : Int, lod : Int) -> Unit {
-    if expected_tok != active_token.untracked() {
+    if expected_tok != active_token.untracked() || !m.connected.untracked() {
       return
     }
     let seq = next_seq[0] + 1
     next_seq[0] = seq
+    m.writing.set("正在写入鼠标…")
     pending_seq[0] = seq
     pending_token[0] = expected_tok
     m.dpi.set(dpi)
@@ -359,32 +154,111 @@ pub fn app(
   let ask = fn(dpi : Int, lod : Int) -> Unit {
     ask_for(active_token.untracked(), dpi, lod)
   }
-  <lg::PageShell
-    in={root}
-    title_by=>{m.device_name.get()}
-    subtitle_by=>{
-      if m.perm_denied.get() {
-        "需要 HID 权限"
-      } else if m.connected.get() {
-        "已连接"
-      } else {
-        "未连接"
-      }
-    }
-    moves_window
-    grouped
-    leading={fn(l : view::View) -> Unit {
-      <ui::Show in={l} when=>{macos_inset && ui::window_inset_now()} at_once>
-        <ui::Spacer width={68.0} />
+
+  let set_dpi = fn(v : Int) {
+    if v != m.dpi.untracked() { ask(v,m.lod.untracked()) }
+  }
+  let _ = root.box(fn(p){
+    desktop_tokens::provide_theme(p,ui::system_dark)
+    let _ = p.fill().ground(.By(fn(){desktop_tokens::theme(p).canvas}))
+    let x = desktop_tokens::sp_20
+    let _ = p.padding(.Is((x,desktop_tokens::sp_8,x,x))).gap(.Is(desktop_tokens::sp_12))
+    <ui::Row in={p} moves_window rigid align={.Middle}>
+      <ui::Spacer />
+      <ui::Show when=>{show_window_controls} at_once>
+        <ui::Row><desktop_ui::Button label=>{"—"} said_by=>{"最小化"} kind={.Ghost} size={.S} on_press=>{window_act(1)} />
+          <desktop_ui::Button label=>{"×"} said_by=>{close_label} kind={.Ghost} size={.S} on_press=>{window_act(3)} /></ui::Row>
       </ui::Show>
-    }}
-    trailing={fn(tr : view::View) -> Unit {
-      bar_islands(tr, m, worker, window_act, show_window_controls, close_label)
-    }}
-  >
-    <ui::Row pad_x={16.0} gap={12.0} align={.Start}>
-      <MouseSide m={m} picture={picture} perm_hint={perm_hint} />
-      <DpiSide m={m} worker={worker} active_token={active_token} ask={ask} ask_for={ask_for} />
+      <ui::Show when=>{macos_inset} at_once><ui::Box height={28.0} /></ui::Show>
     </ui::Row>
-  </lg::PageShell>
+    <ui::Row in={p} align={.Middle} gap={12.0} rigid>
+      <ui::Image src={picture} width={36.0} height={52.0} contain max_px={640} />
+      <ui::Col fill gap={4.0}>
+        <desktop_ui::Label text=>{m.device_name.get()} style={.Callout} weight={desktop_tokens::w_semibold} wrap max_lines={2} />
+        <ui::Row gap={8.0}>
+          <desktop_ui::Label text=>{if m.detecting.get() {"正在检测鼠标…"}else if m.connected.get() {"已连接"} else if m.perm_denied.get() {"需要 HID 权限"} else {"未连接"}} ink={.Secondary} style={.Footnote} />
+          <ui::Show when=>{m.connected.get() && m.battery.get() >= 0} at_once>
+            <desktop_ui::Label text=>{"电量 \{m.battery.get()}%"} style={.Footnote} ink_by=>{let th=desktop_tokens::theme(p); if m.battery.get() <= 20 {th.warning} else {th.ink}} />
+          </ui::Show>
+        </ui::Row>
+      </ui::Col>
+      <ui::Show when=>{m.connected.get()} at_once>
+        <desktop_ui::Button label=>{"刷新"} kind={.Ghost} on_press=>{let _ = worker.send(Cmd::Refresh)} />
+      </ui::Show>
+    </ui::Row>
+    let _ = desktop_ui::Separator(p)
+    p.pick(fn(){if m.detecting.get(){2}else if m.connected.get(){1}else{0}},at_once=true,fn(c,i){
+      let _ = c.fill().gap(.Is(desktop_tokens::sp_12))
+      if i == 2 {
+        c.center()
+        desktop_ui::Label(c,text=fn(){"等待读取设备设置…"},ink=.Secondary)
+        return
+      }
+      if i == 0 {
+        <ui::Spacer in={c} />
+        <desktop_ui::Label in={c} style={.Title2} weight={desktop_tokens::w_semibold} text=>{if m.perm_denied.get() {"无法访问鼠标"} else {"鼠标未连接"}} />
+        <desktop_ui::Label in={c} wrap text=>{if m.perm_denied.get(){perm_hint}else{"请唤醒鼠标或检查接收器，然后重新检测。"}} ink={.Secondary} />
+        <desktop_ui::Button in={c} label=>{"重新检测鼠标"} on_press=>{let _ = worker.send(Cmd::Refresh)} />
+        <ui::Spacer in={c} />
+        <desktop_ui::Label in={c} wrap text=>{"\{m.writing.get()}  上次记录为 \{m.dpi.get()} DPI。连接后可调整灵敏度和抬起距离。"} ink={.Secondary} style={.Footnote} />
+        return
+      }
+      <ui::Col in={c} align={.Middle} gap={4.0}>
+        <desktop_ui::Label text=>{if m.dragging.get() {"预览 DPI · 松开后应用"} else if m.writing.get()!="" {m.writing.get()} else {"当前 DPI"}} ink={.Secondary} />
+        <ui::Row align={.Middle} gap={12.0}>
+          <desktop_ui::Button kind={.Outline} label=>{"−50"} disabled=>{m.dpi.get()<=dpi_least} on_press=>{set_dpi((m.dpi.untracked()-50).max(dpi_least).min(dpi_most))} />
+          <ui::Col width={184.0} align={.Middle}>
+            <desktop_ui::FigureInk text=>{m.dpi.get().to_string()} ink_by=>{desktop_tokens::theme(p).ink} />
+          </ui::Col>
+          <desktop_ui::Button kind={.Outline} label=>{"+50"} disabled=>{m.dpi.get()>=dpi_most} on_press=>{set_dpi((m.dpi.untracked()+50).min(dpi_most).max(dpi_least))} />
+        </ui::Row>
+      </ui::Col>
+      let slider_host = ui::Col(c,rigid=true)
+      // Keep the gesture scoped to its hardware token. Keyboard changes commit immediately.
+      slider_host.each(fn(){[active_token.get()]},fn(tok : Int){tok},fn(slot : view::View,key : signals::Signal[Int]){
+        let tok=key.untracked()
+        let finish=fn(){
+          if tok==active_token.untracked() && m.dragging.untracked() {
+            m.dragging.set(false)
+            ask_for(tok,m.dpi.untracked(),m.lod.untracked())
+          }
+        }
+        slot.reacts(fn(){slot.window_held()},at_start=false,fn(held){if !held {finish()}})
+        let _ = desktop_ui::Slider(slot,label="DPI",min=200.0,max=4000.0,step=50.0,value=fn(){m.dpi.get().to_double()},on_change=fn(v){
+          if tok==active_token.untracked() {
+            m.dpi.set(v.to_int())
+            m.dragging.set(true)
+            if !signals::untracked(fn(){slot.window_held()}) {finish()}
+          }
+        })
+      },at_once=true)
+      <ui::Row in={c} along={.Between}>
+        <desktop_ui::Label text=>{"200"} ink={.Secondary} style={.Footnote} />
+        <desktop_ui::Label text=>{"4000"} ink={.Secondary} style={.Footnote} />
+      </ui::Row>
+      let values=[400,800,1200,1600,3200]
+      let _ = c.box(fn(group){
+        group.row(true).lines_up(view::Along::Middle)
+        desktop_ui::Label(group,text=fn(){"常用档位"})
+        ui::Spacer(group)
+        let items : Array[desktop_ui::ToggleItem] = []
+        for d in values {items.push(desktop_ui::toggle_item(d.to_string(),label=d.to_string()))}
+        let _ = desktop_ui::ToggleGroup(group,items=items,label="DPI 档位",single=true,size=.S,value=fn(){[m.dpi.get().to_string()]},on_change=fn(vs){if vs.length()>0 {for d in values {if d.to_string()==vs[0] {set_dpi(d)}}}})
+      })
+      let _ = desktop_ui::Separator(c)
+      <ui::Row in={c} align={.Middle}>
+        <ui::Col fill gap={4.0}>
+          <desktop_ui::Label text=>{"抬起距离"} weight={desktop_tokens::w_semibold} />
+          <desktop_ui::Label text=>{"越低，鼠标抬起后越早停止追踪"} style={.Footnote} ink={.Secondary} wrap />
+        </ui::Col>
+        <desktop_ui::Segmented labels={["低","中","高"]} selected=>{m.lod.get()-1} on_select={fn(j){if j+1!=m.lod.untracked(){ask(m.dpi.untracked(),j+1)}}} />
+      </ui::Row>
+    })
+    let _ = desktop_ui::Separator(p)
+    <ui::Row in={p} align={.Middle}>
+      <desktop_ui::Label text=>{"开机自启"} />
+      <ui::Spacer />
+      <desktop_ui::Switch label=>{"切换开机自启"} on=>{m.autostart.get()} on_change={fn(on){let _ = worker.send(Cmd::Autostart(on))}} />
+    </ui::Row>
+  })
 }

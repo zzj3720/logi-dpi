@@ -5,7 +5,7 @@
 import "dpi_ui"
 import "film"
 import "host"
-import "lg"
+
 import "ui"
 import "view"
 
@@ -44,7 +44,6 @@ fn shot(
   platform~ : Int = 3,
   device_name~ : String = "PRO X2 SUPERSTRIKE",
 ) -> Bool {
-  lg::set_dark(Some(dark))
   let m = make_mouse(connected, dpi, lod, battery, perm_denied=perm_denied, device_name=device_name)
   let worker = ui::Worker::inline(dpi_ui::stand_in(battery, device_name=device_name, perm_denied=perm_denied))
   let path = "\{dir}/\{name}.png"
@@ -62,14 +61,13 @@ fn shot(
   let ok = film::picture(
     tree,
     path=path,
-    w=780.0,
-    h=360.0,
+    w=420.0,
+    h=496.0,
     scale=3.0,
     platform=platform,
     dark=dark,
     inset=macos_inset,
     at=500.0,
-    theme=lg::ui_theme,
   )
   worker.close()
   film::say("dpi_shots: \{path} \{ok}")
@@ -77,7 +75,6 @@ fn shot(
 }
 
 fn record_interaction(dir : String, picture : String) -> Bool {
-  lg::set_dark(Some(true))
   let m = make_mouse(true, 1200, 2, 76)
   let worker = ui::Worker::inline(dpi_ui::stand_in(76))
   let out = "\{dir}/interact.mp4"
@@ -93,18 +90,17 @@ fn record_interaction(dir : String, picture : String) -> Bool {
     )
   }
   // 60fps real-time script: preset click -> slider drag across track -> LOD switch ("高") -> preset click.
-  let script = "wait 200\npress 1600\nwait 220\ndrag 423 158 180 0 420\nwait 220\nclick 492 279\nwait 220\npress 800\nwait 280"
+  let script = "wait 200\ntap =1600\nwait 220\ndrag 164 242 130 0 420\nwait 220\ntap =高\nwait 220\ntap =800\nwait 280"
   let ok = film::film(
     tree,
     script=script,
     out=out,
-    w=780.0,
-    h=360.0,
+    w=420.0,
+    h=496.0,
     scale=2.0,
     platform=5,
     dark=true,
     fps=60,
-    theme=lg::ui_theme,
   )
   worker.close()
   film::say("dpi_shots: \{out} \{ok}")
