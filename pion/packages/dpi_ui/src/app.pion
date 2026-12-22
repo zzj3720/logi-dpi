@@ -106,7 +106,7 @@ fn take(
 /// The whole window.
 /// - `window_act`: the window's own buttons (1 minimize, 3 close).
 /// - `reads`: what the device side reads without being asked (as the mouse wakes, every 30 s).
-/// - `show_window_controls`: true on Windows/Linux (custom minimize/close buttons), false on macOS (native traffic lights).
+/// - `show_window_controls`: true on Linux (custom minimize/close buttons), false on Windows and macOS (native caption buttons).
 /// - `macos_inset`: true on macOS to reserve a reactive 68pt leading spacer while traffic lights are inset.
 /// - `close_label`: accessible label for the close button ("关闭到托盘" when tray is available, else "关闭").
 /// - `perm_hint`: platform-specific guidance shown when HID permission is denied.
@@ -158,19 +158,29 @@ pub fn app(
   let set_dpi = fn(v : Int) {
     if v != m.dpi.untracked() { ask(v,m.lod.untracked()) }
   }
+  let native_frame = !show_window_controls && !macos_inset
+  desktop_tokens::provide_theme(root,ui::system_dark)
+  if native_frame {
+    root.center().ground(fn(){desktop_tokens::theme(root).canvas})
+  }
   let _ = root.box(fn(p){
-    desktop_tokens::provide_theme(p,ui::system_dark)
+    if native_frame {
+      p.width(fn(){Some(ui::window_size_now().0.min(420.0))}).max_height(456.0)
+    }
     let _ = p.fill().ground(.By(fn(){desktop_tokens::theme(p).canvas}))
     let x = desktop_tokens::sp_20
-    let _ = p.padding(.Is((x,desktop_tokens::sp_8,x,x))).gap(.Is(desktop_tokens::sp_12))
-    <ui::Row in={p} moves_window rigid align={.Middle}>
-      <ui::Spacer />
-      <ui::Show when=>{show_window_controls} at_once>
-        <ui::Row><desktop_ui::Button label=>{"—"} said_by=>{"最小化"} kind={.Ghost} size={.S} on_press=>{window_act(1)} />
-          <desktop_ui::Button label=>{"×"} said_by=>{close_label} kind={.Ghost} size={.S} on_press=>{window_act(3)} /></ui::Row>
-      </ui::Show>
-      <ui::Show when=>{macos_inset} at_once><ui::Box height={28.0} /></ui::Show>
-    </ui::Row>
+    let top = if native_frame { desktop_tokens::sp_16 } else { desktop_tokens::sp_8 }
+    let _ = p.padding(.Is((x,top,x,x))).gap(.Is(desktop_tokens::sp_12))
+    if !native_frame {
+      <ui::Row in={p} moves_window rigid align={.Middle}>
+        <ui::Spacer />
+        <ui::Show when=>{show_window_controls} at_once>
+          <ui::Row><desktop_ui::Button label=>{"—"} said_by=>{"最小化"} kind={.Ghost} size={.S} on_press=>{window_act(1)} />
+            <desktop_ui::Button label=>{"×"} said_by=>{close_label} kind={.Ghost} size={.S} on_press=>{window_act(3)} /></ui::Row>
+        </ui::Show>
+        <ui::Show when=>{macos_inset} at_once><ui::Box height={28.0} /></ui::Show>
+      </ui::Row>
+    }
     <ui::Row in={p} align={.Middle} gap={12.0} rigid>
       <ui::Image src={picture} width={36.0} height={52.0} contain max_px={640} />
       <ui::Col fill gap={4.0}>
@@ -203,6 +213,7 @@ pub fn app(
         <desktop_ui::Label in={c} wrap text=>{"\{m.writing.get()}  上次记录为 \{m.dpi.get()} DPI。连接后可调整灵敏度和抬起距离。"} ink={.Secondary} style={.Footnote} />
         return
       }
+      if native_frame { c.lies_along(view::Lies::Between) }
       <ui::Col in={c} align={.Middle} gap={4.0}>
         <desktop_ui::Label text=>{if m.dragging.get() {"预览 DPI · 松开后应用"} else if m.writing.get()!="" {m.writing.get()} else {"当前 DPI"}} ink={.Secondary} />
         <ui::Row align={.Middle} gap={12.0}>
@@ -239,11 +250,11 @@ pub fn app(
       let values=[400,800,1200,1600,3200]
       let _ = c.box(fn(group){
         group.row(true).lines_up(view::Along::Middle)
-        desktop_ui::Label(group,text=fn(){"常用档位"})
+        desktop_ui::Label(group,text=fn(){"常用档位"},ink=.Secondary)
         ui::Spacer(group)
         let items : Array[desktop_ui::ToggleItem] = []
         for d in values {items.push(desktop_ui::toggle_item(d.to_string(),label=d.to_string()))}
-        let _ = desktop_ui::ToggleGroup(group,items=items,label="DPI 档位",single=true,size=.S,value=fn(){[m.dpi.get().to_string()]},on_change=fn(vs){if vs.length()>0 {for d in values {if d.to_string()==vs[0] {set_dpi(d)}}}})
+        let _ = desktop_ui::ToggleGroup(group,items=items,label="DPI 档位",single=true,variant=.Outline,size=.M,value=fn(){[m.dpi.get().to_string()]},on_change=fn(vs){if vs.length()>0 {for d in values {if d.to_string()==vs[0] {set_dpi(d)}}}})
       })
       let _ = desktop_ui::Separator(c)
       <ui::Row in={c} align={.Middle}>
