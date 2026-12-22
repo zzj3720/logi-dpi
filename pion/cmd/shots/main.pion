@@ -38,7 +38,7 @@ fn shot(
   lod : Int,
   battery : Int,
   perm_denied~ : Bool = false,
-  show_window_controls~ : Bool = true,
+  show_window_controls~ : Bool = false,
   macos_inset~ : Bool = false,
   close_label~ : String = "关闭到托盘",
   platform~ : Int = 3,
@@ -62,7 +62,7 @@ fn shot(
     tree,
     path=path,
     w=420.0,
-    h=496.0,
+    h=if platform == 3 {456.0} else {496.0},
     scale=3.0,
     platform=platform,
     dark=dark,
@@ -115,6 +115,7 @@ fn main() -> Int {
   let picture = if pic_env != "" { pic_env } else { "assets/mouse.png" }
 
   let mut all_ok = true
+  all_ok = shot(dir, picture, "win-custom", false, true, 1300, 2, 69) && all_ok
   all_ok = shot(dir, picture, "dark", true, true, 1500, 2, 76) && all_ok
   all_ok = shot(dir, picture, "light", false, true, 1600, 1, 76) && all_ok
   all_ok = shot(dir, picture, "dark-offline", true, false, 800, 2, -1) && all_ok

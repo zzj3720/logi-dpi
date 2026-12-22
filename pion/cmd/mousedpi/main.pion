@@ -115,8 +115,12 @@ fn main(world : World) -> Int {
   let is_macos = plat == 0
   let is_windows = plat == 3
   let is_linux = plat == 5
-  // 420 × 496 points, no smaller than 404 × 484, inset title bar on all three desktop platforms.
-  hostapi::window_setup(404.0, 484.0, 420.0, 496.0, inset=true)
+  // Win32 owns the caption, hit targets, Snap and restore. Sizes are client points.
+  if is_windows {
+    hostapi::window_setup(404.0, 444.0, 420.0, 456.0, inset=false)
+  } else {
+    hostapi::window_setup(404.0, 484.0, 420.0, 496.0, inset=true)
+  }
   hostapi::window_center()
   let want_tray = c_started_hidden() != 0
   let can_tray = c_can_hide_to_tray() != 0
@@ -210,7 +214,7 @@ fn main(world : World) -> Int {
           window_act=fn(w : Int) -> Unit { hostapi::window_act(w) },
           reads~,
           picture=picture,
-          show_window_controls=!is_macos,
+          show_window_controls=is_linux,
           macos_inset=is_macos,
           close_label=close_label,
           perm_hint=perm_hint,

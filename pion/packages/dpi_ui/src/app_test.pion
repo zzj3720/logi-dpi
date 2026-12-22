@@ -535,3 +535,24 @@ test "mid-drag slider across device switch cancels A gesture and never writes A'
   worker.close()
   t.dispose()
 }
+
+test "Windows custom DPI keeps compact controls in restored and maximized windows" {
+  for size in [(404.0,444.0),(702.0,484.0),(1920.0,1080.0)] {
+    let (w,h)=size
+    let m=Mouse::new()
+    m.connected.set(true)
+    m.dpi.set(1300)
+    let worker=ui::Worker::inline(stand_in(69))
+    let t=window(m,worker,[],width=w,height=h,show_window_controls=false)
+    t.frame()
+    let slider=match t.drawn_by_name("DPI",role=view::Role::Slider) {
+      Some(d)=>d
+      None=>abort("missing slider")
+    }
+    debug_assert(slider.w<=400.0 && (slider.x*2.0+slider.w-w).abs()<2.0,"DPI controls must stay compact and centered: \{w} x=\{slider.x} width=\{slider.w}")
+    debug_assert(t.drawn_by_name("最小化").is_none(),"Windows owns the title bar")
+    assert_clean_ui(t,"custom DPI")
+    worker.close()
+    t.dispose()
+  }
+}
