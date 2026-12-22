@@ -25,7 +25,11 @@ if command -v sha256sum >/dev/null; then
 else
   echo "$expected  $file" | shasum -a 256 -c -
 fi
-if [[ "$ext" == zip ]]; then unzip -qo "$file"; else tar -xzf "$file"; fi
+if [[ "$ext" == zip ]]; then
+  powershell.exe -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath '$file' -DestinationPath . -Force -ErrorAction Stop"
+else
+  tar -xzf "$file"
+fi
 for sdk in "$dir"/pion-*/; do
   if [[ -f "$sdk/bin/pionc$suffix" ]]; then
     "$sdk/bin/pionc$suffix" --version

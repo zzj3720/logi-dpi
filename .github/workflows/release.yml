@@ -153,7 +153,7 @@ jobs:
           {
             echo "## MouseDPI ${TAG}"
             echo ""
-            echo "Upgraded to latest \`AFK-surf/invar\` (\`cb3162c\`, Liquid Glass v7–v11d + adaptive light-glass ink) with native desktop support for **macOS (arm64)**, **Windows (x64)**, and **Linux (x64)**."
+            echo "Updated the DPI controls and device status with Invar desktop components for **macOS (arm64)**, **Windows (x64)**, and **Linux (x64)**."
             echo ""
             echo "### Downloads"
             echo "- **macOS (Apple Silicon / arm64)**: \`MouseDPI-macos-arm64-${TAG}.zip\` (unzip and drag \`MouseDPI.app\` to Applications; grant Input Monitoring on first launch)"
@@ -164,6 +164,6 @@ jobs:
             gh release upload "$TAG" release/* --clobber
           else
             gh release create "$TAG" release/* \
-              --title "${TAG} - Latest Invar & macOS / Linux / Windows Support" \
+              --title "${TAG} - Invar Desktop & macOS / Linux / Windows Support" \
               --notes-file release-notes.md
           fi
