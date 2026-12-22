@@ -115,9 +115,9 @@ fn main(world : World) -> Int {
   let is_macos = plat == 0
   let is_windows = plat == 3
   let is_linux = plat == 5
-  // Win32 owns the caption, hit targets, Snap and restore. Sizes are client points.
+  // Keep the window controls in the device row. Sizes are client points.
   if is_windows {
-    hostapi::window_setup(404.0, 444.0, 420.0, 456.0, inset=false)
+    hostapi::window_setup(404.0, 444.0, 420.0, 456.0, inset=true)
   } else {
     hostapi::window_setup(404.0, 484.0, 420.0, 496.0, inset=true)
   }
@@ -214,7 +214,7 @@ fn main(world : World) -> Int {
           window_act=fn(w : Int) -> Unit { hostapi::window_act(w) },
           reads~,
           picture=picture,
-          show_window_controls=is_linux,
+          show_window_controls=!is_macos,
           macos_inset=is_macos,
           close_label=close_label,
           perm_hint=perm_hint,

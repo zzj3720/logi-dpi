@@ -104,9 +104,9 @@ fn take(
 }
 
 /// The whole window.
-/// - `window_act`: the window's own buttons (1 minimize, 3 close).
+/// - `window_act`: the window's own buttons (1 minimize, 2 maximize/restore, 3 close).
 /// - `reads`: what the device side reads without being asked (as the mouse wakes, every 30 s).
-/// - `show_window_controls`: true on Linux (custom minimize/close buttons), false on Windows and macOS (native caption buttons).
+/// - `show_window_controls`: true for inset Windows and Linux controls, false for native macOS buttons.
 /// - `macos_inset`: true on macOS to reserve a reactive 68pt leading spacer while traffic lights are inset.
 /// - `close_label`: accessible label for the close button ("关闭到托盘" when tray is available, else "关闭").
 /// - `perm_hint`: platform-specific guidance shown when HID permission is denied.
@@ -158,44 +158,34 @@ pub fn app(
   let set_dpi = fn(v : Int) {
     if v != m.dpi.untracked() { ask(v,m.lod.untracked()) }
   }
-  let native_frame = !show_window_controls && !macos_inset
   desktop_tokens::provide_theme(root,ui::system_dark)
-  if native_frame {
-    root.center().ground(fn(){desktop_tokens::theme(root).canvas})
+  root.ground(fn(){desktop_tokens::theme(root).canvas})
+  if macos_inset {
+    <ui::Row in={root} moves_window rigid height={40.0} />
   }
-  let _ = root.box(fn(p){
-    if native_frame {
-      p.width(fn(){Some(ui::window_size_now().0.min(420.0))}).max_height(456.0)
-    }
-    let _ = p.fill().ground(.By(fn(){desktop_tokens::theme(p).canvas}))
-    let x = desktop_tokens::sp_20
-    let top = if native_frame { desktop_tokens::sp_16 } else { desktop_tokens::sp_8 }
-    let _ = p.padding(.Is((x,top,x,x))).gap(.Is(desktop_tokens::sp_12))
-    if !native_frame {
-      <ui::Row in={p} moves_window rigid align={.Middle}>
-        <ui::Spacer />
-        <ui::Show when=>{show_window_controls} at_once>
-          <ui::Row><desktop_ui::Button label=>{"—"} said_by=>{"最小化"} kind={.Ghost} size={.S} on_press=>{window_act(1)} />
-            <desktop_ui::Button label=>{"×"} said_by=>{close_label} kind={.Ghost} size={.S} on_press=>{window_act(3)} /></ui::Row>
-        </ui::Show>
-        <ui::Show when=>{macos_inset} at_once><ui::Box height={28.0} /></ui::Show>
-      </ui::Row>
-    }
-    <ui::Row in={p} align={.Middle} gap={12.0} rigid>
-      <ui::Image src={picture} width={36.0} height={52.0} contain max_px={640} />
-      <ui::Col fill gap={4.0}>
-        <desktop_ui::Label text=>{m.device_name.get()} style={.Callout} weight={desktop_tokens::w_semibold} wrap max_lines={2} />
-        <ui::Row gap={8.0}>
-          <desktop_ui::Label text=>{if m.detecting.get() {"正在检测鼠标…"}else if m.connected.get() {"已连接"} else if m.perm_denied.get() {"需要 HID 权限"} else {"未连接"}} ink={.Secondary} style={.Footnote} />
-          <ui::Show when=>{m.connected.get() && m.battery.get() >= 0} at_once>
-            <desktop_ui::Label text=>{"电量 \{m.battery.get()}%"} style={.Footnote} ink_by=>{let th=desktop_tokens::theme(p); if m.battery.get() <= 20 {th.warning} else {th.ink}} />
-          </ui::Show>
-        </ui::Row>
-      </ui::Col>
+  let header = ui::Row(root, moves_window=true, rigid=true, align=.Middle, gap=12.0)
+  header.padding((20.0,8.0,8.0,8.0))
+  <ui::Image in={header} src={picture} width={36.0} height={52.0} contain max_px={640} />
+  <ui::Col in={header} fill gap={4.0}>
+    <desktop_ui::Label text=>{m.device_name.get()} style={.Callout} weight={desktop_tokens::w_semibold} wrap max_lines={2} />
+    <ui::Row gap={8.0} align={.Middle}>
+      <desktop_ui::Label text=>{if m.detecting.get() {"正在检测鼠标…"}else if m.connected.get() {"已连接"} else if m.perm_denied.get() {"需要 HID 权限"} else {"未连接"}} ink={.Secondary} style={.Footnote} />
+      <ui::Show when=>{m.connected.get() && m.battery.get() >= 0} at_once>
+        <desktop_ui::Label text=>{"电量 \{m.battery.get()}%"} style={.Footnote} ink_by=>{let th=desktop_tokens::theme(header); if m.battery.get() <= 20 {th.warning} else {th.ink}} />
+      </ui::Show>
       <ui::Show when=>{m.connected.get()} at_once>
-        <desktop_ui::Button label=>{"刷新"} kind={.Ghost} on_press=>{let _ = worker.send(Cmd::Refresh)} />
+        <desktop_ui::IconButton icon="refresh" label=>{"刷新"} size={.Compact} on_press=>{let _ = worker.send(Cmd::Refresh)} />
       </ui::Show>
     </ui::Row>
+  </ui::Col>
+  if show_window_controls {
+    window_controls(header, window_act, close_label)
+  }
+  let body = ui::Col(root, fill=true, center=true)
+  let _ = body.box(fn(p){
+    p.width(fn(){Some(ui::window_size_now().0.min(420.0))}).max_height(388.0).fill()
+    let x = desktop_tokens::sp_20
+    p.padding((x,0.0,x,x)).gap(desktop_tokens::sp_12)
     let _ = desktop_ui::Separator(p)
     p.pick(fn(){if m.detecting.get(){2}else if m.connected.get(){1}else{0}},at_once=true,fn(c,i){
       let _ = c.fill().gap(.Is(desktop_tokens::sp_12))
@@ -213,7 +203,7 @@ pub fn app(
         <desktop_ui::Label in={c} wrap text=>{"\{m.writing.get()}  上次记录为 \{m.dpi.get()} DPI。连接后可调整灵敏度和抬起距离。"} ink={.Secondary} style={.Footnote} />
         return
       }
-      if native_frame { c.lies_along(view::Lies::Between) }
+      c.lies_along(view::Lies::Between)
       <ui::Col in={c} align={.Middle} gap={4.0}>
         <desktop_ui::Label text=>{if m.dragging.get() {"预览 DPI · 松开后应用"} else if m.writing.get()!="" {m.writing.get()} else {"当前 DPI"}} ink={.Secondary} />
         <ui::Row align={.Middle} gap={12.0}>
@@ -272,4 +262,16 @@ pub fn app(
       <desktop_ui::Switch label=>{"切换开机自启"} on=>{m.autostart.get()} on_change={fn(on){let _ = worker.send(Cmd::Autostart(on))}} />
     </ui::Row>
   })
+}
+
+// The host handles native Snap over the same target as keyboard activation.
+fn window_controls(parent : view::View, act : (Int) -> Unit, close_label : String) -> Unit {
+  let row = ui::Row(parent, rigid=true, gap=4.0)
+  let _ = desktop_ui::IconButton(row, icon="minus", label=fn(){"最小化"}, on_press=fn(){act(1)})
+  row.pick(ui::window_zoomed, at_once=true, fn(slot, zoomed) {
+    let button = desktop_ui::IconButton(slot, icon=if zoomed {"copy"} else {"square"},
+      label=fn(){if zoomed {"还原"} else {"最大化"}}, on_press=fn(){act(2)})
+    let _ = button.on_layout(ui::window_snap)
+  })
+  let _ = desktop_ui::IconButton(row, icon="close", label=fn(){close_label}, on_press=fn(){act(3)})
 }

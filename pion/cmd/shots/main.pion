@@ -38,7 +38,7 @@ fn shot(
   lod : Int,
   battery : Int,
   perm_denied~ : Bool = false,
-  show_window_controls~ : Bool = false,
+  show_window_controls~ : Bool = true,
   macos_inset~ : Bool = false,
   close_label~ : String = "关闭到托盘",
   platform~ : Int = 3,
@@ -66,7 +66,7 @@ fn shot(
     scale=3.0,
     platform=platform,
     dark=dark,
-    inset=macos_inset,
+    inset=true,
     at=500.0,
   )
   worker.close()
