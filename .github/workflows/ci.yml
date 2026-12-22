@@ -118,7 +118,8 @@ jobs:
         run: for s in tools/deps.sh tools/build-macos.sh tools/build-linux.sh tools/install-linux.sh tools/build-win.sh; do sh -n "$s"; done
 
   windows:
-    runs-on: windows-latest
+    # Keep VS 2022 and its compatible LLVM together (VS 18 headers require Clang 22+).
+    runs-on: windows-2022
     defaults:
       run:
         shell: bash

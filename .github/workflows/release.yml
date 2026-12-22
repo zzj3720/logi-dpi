@@ -98,7 +98,8 @@ jobs:
           path: release/*.tar.gz
 
   build-windows:
-    runs-on: windows-latest
+    # Keep VS 2022 and its compatible LLVM together (VS 18 headers require Clang 22+).
+    runs-on: windows-2022
     defaults:
       run:
         shell: bash
